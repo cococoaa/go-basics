@@ -1013,6 +1013,39 @@ tk := time.NewTicker(2 * time.Second)
 
 # encoding/json
 
+**json书写格式**
+
+类似于map的键值对，key必须是字符串，value可以是字符串、数字、布尔、数组、对象、null
+
+`"键" : 值`
+
+- key要加`""`
+- 最后一个字段后面不能有`,`
+
+```go
+{
+    "key": "value",
+    "number": 123,
+    "boolean": true,
+    "nothing": null,
+    "array": [
+        1,
+        2,
+        3
+    ],
+    "nested": {
+        "inner": "value"
+    }
+}
+//类型	写法	示例
+字符串	用双引号包裹	"name": "张三"
+数字	直接写	"age": 25
+布尔值	直接写	"active": true
+空值	直接写	"data": null
+数组	用 []	"tags": ["a", "b"]
+对象	用 {}	"address": {"city": "北京"}
+```
+
 json 只有三种数据：对象`{}`、数组`[]`、基础值 (string/number/bool/null)
 
 ```go
@@ -3901,3 +3934,500 @@ Gin 默认输出写入器，默认指向**控制台标准输出（os.Stdout）**
 ### ② `.Write([]byte("xxx"))`
 
 `Write` 要求传入字节切片 `[]byte`，所以必须把字符串强转字节数组。
+
+# MySQL 
+
+## 1\. 基础概念
+
+1. 数据库（Database）：多个数据表集合
+
+2. 数据表（Table）：行（记录）\+列（字段）
+
+3. 字段：列名\+数据类型\+约束
+
+4. SQL 不区分大小写，关键字建议大写，语句结尾必须加 `;`
+
+## 2\. 数据库操作 DDL
+
+### 2\.1 查看所有数据库
+
+```SQL
+SHOW DATABASES;
+```
+
+### 2\.2 创建数据库（推荐规范写法）
+
+```SQL
+CREATE DATABASE IF NOT EXISTS test_db DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+```
+
+- `utf8mb4`：完整UTF8编码，支持emoji表情，生产优先使用
+
+- `IF NOT EXISTS`：避免重复创建报错
+
+### 2\.3 切换使用数据库
+
+```SQL
+USE test_db;
+```
+
+### 2\.4 删除数据库
+
+```SQL
+DROP DATABASE IF EXISTS test_db;
+```
+
+### 2\.5 查看当前所在数据库
+
+```SQL
+SELECT DATABASE();
+```
+
+## 3\. 数据表操作 DDL
+
+### 3\.1 查看当前库所有表
+
+```SQL
+SHOW TABLES;
+```
+
+### 3\.2 创建表标准语法
+
+```SQL
+CREATE TABLE IF NOT EXISTS 表名 (
+    字段名1 类型 约束,
+    字段名2 类型 约束,
+    ...
+    表级约束
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+#### 示例用户建表语句
+
+```SQL
+CREATE TABLE `user` (
+  id INT PRIMARY KEY AUTO_INCREMENT COMMENT '主键自增ID',
+  username VARCHAR(50) NOT NULL UNIQUE COMMENT '用户名唯一非空',
+  password VARCHAR(100) NOT NULL COMMENT '密码',
+  age TINYINT DEFAULT 18 COMMENT '年龄默认18',
+  create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间默认当前时间',
+  update_time DATETIME ON UPDATE CURRENT_TIMESTAMP COMMENT '修改时自动更新时间'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户表';
+```
+
+COMMENT 是 MySQL 的关键字，它在列定义中用来给列添加注释。  
+但是 COMMENT 后面必须跟一个字符串字面量，比如 COMMENT '注释内容'。
+
+```go
+//给某个列加注释
+CREATE TABLE booklist (
+    id INT PRIMARY KEY COMMENT 'id',
+    title VARCHAR(50),
+    author VARCHAR(50),
+    year INT
+);
+//给整张表加注释
+CREATE TABLE booklist (
+    id INT PRIMARY KEY,
+    title VARCHAR(50),
+    author VARCHAR(50),
+    year INT
+) COMMENT='书籍列表';
+
+```
+
+
+
+#### 常用字段类型
+
+1. 数值类型
+
+- `TINYINT`：\-128\~127，用于年龄、状态标记
+
+- `INT`：常规整数，主键首选
+
+- `DECIMAL(m,n)`：定点小数，金额存储如 `DECIMAL(10,2)`
+
+2. 字符串类型
+
+- `VARCHAR(n)`：可变长度字符串，日常最常用
+
+- `CHAR(n)`：固定长度，身份证、手机号等定长数据
+
+- `TEXT`：大文本内容存储
+
+3. 日期时间类型
+
+- `DATE`：仅年月日
+
+- `DATETIME`：年月日时分秒
+
+- `TIMESTAMP`：时间戳
+
+- `CURRENT_TIMESTAMP`：数据库当前时间
+
+#### 六大核心约束
+
+1. `PRIMARY KEY` 主键：唯一且非空，单表仅一个
+
+2. `AUTO_INCREMENT` 自增：仅可用于INT类型主键
+
+3. `NOT NULL` 非空约束
+
+4. `DEFAULT` 默认值
+
+5. `UNIQUE` 唯一约束（允许一个NULL值）
+
+6. `FOREIGN KEY` 外键：InnoDB引擎支持，表关联使用
+
+### 3\.3 查看表结构
+
+```SQL
+DESC user;
+-- 查看完整建表语句
+SHOW CREATE TABLE user;
+```
+
+### 3\.4 修改表 ALTER 语句
+
+```SQL
+-- 新增字段
+ALTER TABLE user ADD email VARCHAR(100);
+
+-- 修改字段名
+ALTER TABLE user RENAME email to new_email;
+
+-- 修改字段类型
+ALTER TABLE user MODIFY email VARCHAR(120);
+
+-- 修改字段名+类型
+ALTER TABLE user CHANGE email user_email VARCHAR(120);
+
+-- 删除字段
+ALTER TABLE user DROP COLUMN user_email;
+
+-- 修改表名
+ALTER TABLE `user` RENAME TO `sys_user`;
+```
+
+在 MySQL 中：
+
+- 反引号  `` `  用来引用表名、列名、数据库名等标识符。
+- 单引号 `'` 只能用来引用字符串值，比如 '图书数据' 是一个字符串。
+
+### 3\.5 删除数据表
+
+```SQL
+DROP TABLE IF EXISTS sys_user;
+```
+
+## 4\. 数据增删改查 DML（核心）
+
+### 4\.1 插入 INSERT
+
+```SQL
+-- 全字段插入
+INSERT INTO user VALUES (NULL, 'zhangsan', '123456', 20, NOW(), NULL);
+
+-- 指定字段插入（推荐）
+INSERT INTO user(username,password,age) VALUES ('lisi','666666',22);
+
+-- 批量插入
+INSERT INTO user(username,password)
+VALUES
+('wangwu','111'),
+('zhaoliu','222');
+```
+
+### 4\.2 查询 SELECT
+
+#### 基础查询
+
+```SQL
+SELECT * FROM user;
+SELECT id,username,age FROM user;
+-- 字段别名
+SELECT id AS 编号,username 姓名 FROM user;
+-- 去重
+SELECT DISTINCT age FROM user;
+```
+
+#### WHERE 条件筛选
+
+运算符：`= > < >= <= != <> AND OR NOT LIKE IN IS NULL`
+
+ 优先级：NOT>AND>OR
+
+正择表达式：`·`任意一个字符；`^`开头；`$`结尾；`[abc]`其中任意一个字符；`[a-z]`范围内的任意一个字符；`A|B`A或者B
+
+```sql
+SELECT *FROM user WHERE name REGEXP '[张王]'
+-- 查找邮件地址以zhangsan开头的玩家
+SELECT *FROM player WHERE email REGEXP '^zhangsan'
+-- 查找邮件地址以net结尾的玩家
+SELECT *FROM player WHERE email REGEXP 'net$'
+SELECT *FROM player WHERE email LIKE '%net'
+```
+
+```SQL
+SELECT * FROM user WHERE age > 18;
+SELECT * FROM user WHERE age>18 AND username='lisi';
+-- 模糊查询 %任意字符(可以是零) _单个字符
+SELECT * FROM user WHERE username LIKE 'z%';
+-- NULL判断（不能使用=NULL）
+SELECT * FROM user WHERE age IS NULL;
+SELECT * FROM user WHERE age IS  NOT NULL;
+SELECT * FROM user WHERE age = ''
+// NULL表示没有填，''空字符串表示填了，只是填的是空值
+-- IN 集合查询
+SELECT * FROM user WHERE age IN (18,20,22);
+-- BETWEEN AND范围挑选
+SELECT *FROM user WHERE age BETWEEN 1 AND 10;
+```
+
+#### 排序与分页
+
+```SQL
+-- 排序 ASC升序(默认) DESC降序
+SELECT * FROM user ORDER BY age DESC, id ASC;
+
+-- 分页 LIMIT 公式：LIMIT (page-1)*size, size
+SELECT * FROM user LIMIT 0,10;表示偏移量，表示从第一个开始，返回十个
+SELECT * FROM user LIMIT 3;表示排序后的前三个
+```
+
+#### 聚合统计函数
+
+`COUNT SUM AVG MAX MIN`
+
+```SQL
+SELECT
+COUNT(*) AS 总人数,
+AVG(age) AS 平均年龄,
+MAX(age) 最大年龄,
+MIN(age) 最小年龄
+SUBSTR (name，1，1) 表示从name字段的第一个字符开始截取一个字符，即截取首字符，即姓氏，中间数字表示从第几个开始，最后一个数字表示截取几个
+FROM user;
+```
+
+#### 分组 GROUP BY \+ HAVING
+
+- WHERE：分组前过滤；HAVING：分组后过滤
+
+```SQL
+SELECT age,COUNT(*) num FROM user GROUP BY age HAVING num>1;
+```
+
+### DISTINCT去重+合并查询结果集UNION（并集）+合并结果集INTERSECT（交集）+EXCEPT(差集)
+
+```sql
+SELECT DISTINCT sex from player;
+-- 类似于OR，不过OR用来合并查询条件，UNION用来合并查询结果，UNION会默认去除重复的记录，所以要保留两个都满足的要使用UNION ALL
+SELECT *FROM user WHERE age BETWEEN 1 AND 10;
+UNION
+SELECT *FROM user WHERE exp BETWEEN 1 AND 3;
+```
+
+### 4\.3 更新 UPDATE
+
+**生产环境必须加WHERE，否则全表更新**
+
+```SQL
+UPDATE user SET password='888888',age=25 WHERE id=1;
+```
+
+### 4\.4 删除 DELETE
+
+```SQL
+-- 条件删除
+DELETE FROM user WHERE id=5;
+-- 清空表，自增ID不重置
+DELETE FROM user;
+-- 快速清空表，重置自增，不可回滚
+TRUNCATE TABLE user;
+```
+
+#### DELETE 与 TRUNCATE 区别
+
+1. DELETE：DML语句，支持事务回滚，自增ID继续累加
+
+2. TRUNCATE：DDL语句，不可回滚，重置自增主键，执行速度更快
+
+## 5\. 多表联表查询
+
+### 5\.1 内连接 INNER JOIN（取交集，只返回两个表中都有的数据）
+
+```SQL
+SELECT u.username,o.order_name
+FROM user u
+INNER JOIN `order` o
+ON u.id = o.uid;
+```
+
+### 5\.2 左连接 LEFT JOIN（左表全部，右表匹配，右表没有用NULL填充）
+
+```SQL
+SELECT u.username,o.order_name
+FROM user u
+LEFT JOIN `order` o
+ON u.id = o.uid;
+```
+
+### 5\.3 右连接 RIGHT JOIN
+
+右表全部数据，匹配左表数据，左表没有用NULL填充
+
+### 5\.4 子查询
+
+```SQL
+SELECT * FROM user WHERE id IN (SELECT DISTINCT uid FROM `order`);
+-- exists(子查询)判断子查询的结果是否存在,结果只返回0或1，0表示没有,1表示存在
+SELECT exists(SELECT * FROM player WHERE level>100)
+```
+
+## 6\. 索引优化
+
+### 6\.1 创建索引
+
+```SQL
+-- 普通索引
+CREATE INDEX idx_user_name ON user 表名(username)字段名;
+-- 唯一索引
+CREATE UNIQUE INDEX idx_unique_name ON user(username);
+-- 全文索引
+CREATE FULLTEXT INDEX idx_unique_name ON user(username);
+-- 空间索引
+CREATE SPATIAL INDEX idx_unique_name ON user(username);
+-- 修改表结构时创建索引
+alter table fast add index name_index (name)
+```
+
+### 6\.2 查看、删除索引
+
+```SQL
+SHOW INDEX FROM user;
+DROP INDEX idx_user_name ON user;
+```
+
+### 索引使用原则
+
+1. 主键自动生成主键索引，效率最高
+
+2. WHERE、JOIN、ORDER BY 后的字段建索引
+
+3. 频繁更新修改的字段不建议建索引
+
+4. 索引失效场景：`!=、IS NOT NULL、LIKE %xx、字段使用函数`
+
+## 7\. 事务 InnoDB
+
+### 7\.1 事务语法
+
+```SQL
+START TRANSACTION;
+
+UPDATE account SET money=money-100 WHERE id=1;
+UPDATE account SET money=money+100 WHERE id=2;
+
+COMMIT;  -- 提交生效
+ROLLBACK; -- 回滚撤销
+```
+
+### 7\.2 四大特性 ACID
+
+原子性、一致性、隔离性、持久性
+
+### 7\.3 隔离级别
+
+1. 读未提交
+
+2. 读已提交（Oracle默认）
+
+3. 可重复读（MySQL InnoDB默认）
+
+4. 串行化
+
+## 8\. 视图、常用函数、判断语法
+
+### 8\.1 视图 VIEW
+
+```SQL
+-- 创建视图
+CREATE VIEW v_user_info 自定义视图名称
+AS 
+SELECT id,username,age FROM user WHERE age>=18;视图里数据筛选条件
+-- 查看视图
+SELECT * FROM v_user_info;
+-- 删除视图
+DROP VIEW IF EXISTS v_user_info;
+-- 修改视图
+ALTER VIEW v_user_info
+AS
+SELECT id,username,age FROM user WHERE age<=18
+```
+
+### 8\.2 内置常用函数
+
+```SQL
+-- 字符串函数
+SELECT CONCAT('张','三');
+SELECT SUBSTRING('abcde',1,3);
+
+-- 日期函数
+SELECT NOW(),CURDATE(),CURTIME();
+SELECT DATE_FORMAT(NOW(),'%Y-%m-%d %H:%i:%s');
+
+-- 数学函数
+SELECT ROUND(3.1415,2);
+```
+
+### 8\.3 IF / CASE 判断
+
+```SQL
+-- IF单条件
+SELECT username,IF(age>=18,'成年','未成年') AS status FROM user;
+
+-- CASE多条件
+SELECT
+username,
+CASE
+WHEN age<18 THEN '少年'
+WHEN age<30 THEN '青年'
+ELSE '中年'
+END AS age_group
+FROM user;
+```
+
+## 9\. 用户与权限管理
+
+```SQL
+-- 创建用户
+CREATE USER 'test'@'localhost' IDENTIFIED BY '123456';
+
+-- 授权
+GRANT ALL ON test_db.* TO 'test'@'localhost';
+FLUSH PRIVILEGES;
+
+-- 回收权限+删除用户
+REVOKE ALL ON test_db.* FROM 'test'@'localhost';
+DROP USER 'test'@'localhost';
+```
+
+## 10\. MySQL高频易错点
+
+1. 字符串、日期值必须使用单引号包裹
+
+2. UPDATE、DELETE不加WHERE会操作全表，生产禁止裸写
+
+3. NULL判断只能用 `IS NULL / IS NOT NULL`，不能用 `=NULL`
+
+4. `LIKE '%关键词'` 索引失效，`LIKE '关键词%'` 可走索引
+
+5. 主键删除后自增ID不会填补空缺
+
+6. 关键字作为表名/字段名用反引号 ``order`` 包裹
+
+7. DDL语句执行会自动提交事务，事务仅对DML增删改生效
+
+## GORM
+

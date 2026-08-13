@@ -3581,7 +3581,7 @@ r.NoRoute(func(c *gin.Context) {
 3. `/api/v1/books/123`：请求路径（路由匹配核心）
 4. `?page=1`：Query 查询参数
 
-```Go
+```go
 // 普通字符串
 name := c.Query("name")
 // 不存在给默认值
@@ -3604,7 +3604,12 @@ isHot, _ := c.GetQueryBool("is_hot")
 #### 获取方式
 
 ```go
-id := c.Param("id")
+func GetUser(c *gin.Context) {
+    // 取路径里的 :id
+    idStr := c.Param("id")
+    // 转数字（数据库主键一般uint）
+    userID, _ := strconv.Atoi(idStr)
+}
 ```
 
 #### 路径参数 VS Query 查询参数
@@ -3621,6 +3626,16 @@ r.GET("/class/:cid/student/:sid", handler)
 cid := c.Param("cid")
 sid := c.Param("sid")
 ```
+
+- 返回值固定是 `string`，数字必须手动转换
+
+- 不存在该参数不会报错，返回空字符串
+
+### 区分容易混淆的 3 种取参
+
+1. `c.Param("id")`：路径参数 `/user/10` → 10
+2. `c.Query("name")`：url 查询参数 `/user?id=10&name=xx`
+3. `c.ShouldBindJSON(&req)`：post/json 请求体参数
 
 ## 五、五大类参数获取语法（高频核心）
 
@@ -3937,6 +3952,8 @@ Gin 默认输出写入器，默认指向**控制台标准输出（os.Stdout）**
 
 # MySQL 
 
+
+
 ## 1\. 基础概念
 
 1. 数据库（Database）：多个数据表集合
@@ -3951,13 +3968,13 @@ Gin 默认输出写入器，默认指向**控制台标准输出（os.Stdout）**
 
 ### 2\.1 查看所有数据库
 
-```SQL
+```sql
 SHOW DATABASES;
 ```
 
 ### 2\.2 创建数据库（推荐规范写法）
 
-```SQL
+```sql
 CREATE DATABASE IF NOT EXISTS test_db DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
 
@@ -3967,19 +3984,19 @@ CREATE DATABASE IF NOT EXISTS test_db DEFAULT CHARACTER SET utf8mb4 COLLATE utf8
 
 ### 2\.3 切换使用数据库
 
-```SQL
+```sql
 USE test_db;
 ```
 
 ### 2\.4 删除数据库
 
-```SQL
+```sql
 DROP DATABASE IF EXISTS test_db;
 ```
 
 ### 2\.5 查看当前所在数据库
 
-```SQL
+```sql
 SELECT DATABASE();
 ```
 
@@ -3987,13 +4004,13 @@ SELECT DATABASE();
 
 ### 3\.1 查看当前库所有表
 
-```SQL
+```sql
 SHOW TABLES;
 ```
 
 ### 3\.2 创建表标准语法
 
-```SQL
+```sql
 CREATE TABLE IF NOT EXISTS 表名 (
     字段名1 类型 约束,
     字段名2 类型 约束,
@@ -4004,7 +4021,7 @@ CREATE TABLE IF NOT EXISTS 表名 (
 
 #### 示例用户建表语句
 
-```SQL
+```sql
 CREATE TABLE `user` (
   id INT PRIMARY KEY AUTO_INCREMENT COMMENT '主键自增ID',
   username VARCHAR(50) NOT NULL UNIQUE COMMENT '用户名唯一非空',
@@ -4082,7 +4099,7 @@ CREATE TABLE booklist (
 
 ### 3\.3 查看表结构
 
-```SQL
+```sql
 DESC user;
 -- 查看完整建表语句
 SHOW CREATE TABLE user;
@@ -4090,7 +4107,7 @@ SHOW CREATE TABLE user;
 
 ### 3\.4 修改表 ALTER 语句
 
-```SQL
+```sql
 -- 新增字段
 ALTER TABLE user ADD email VARCHAR(100);
 
@@ -4117,7 +4134,7 @@ ALTER TABLE `user` RENAME TO `sys_user`;
 
 ### 3\.5 删除数据表
 
-```SQL
+```sql
 DROP TABLE IF EXISTS sys_user;
 ```
 
@@ -4125,7 +4142,7 @@ DROP TABLE IF EXISTS sys_user;
 
 ### 4\.1 插入 INSERT
 
-```SQL
+```sql
 -- 全字段插入
 INSERT INTO user VALUES (NULL, 'zhangsan', '123456', 20, NOW(), NULL);
 
@@ -4143,7 +4160,7 @@ VALUES
 
 #### 基础查询
 
-```SQL
+```sql
 SELECT * FROM user;
 SELECT id,username,age FROM user;
 -- 字段别名
@@ -4169,7 +4186,7 @@ SELECT *FROM player WHERE email REGEXP 'net$'
 SELECT *FROM player WHERE email LIKE '%net'
 ```
 
-```SQL
+```sql
 SELECT * FROM user WHERE age > 18;
 SELECT * FROM user WHERE age>18 AND username='lisi';
 -- 模糊查询 %任意字符(可以是零) _单个字符
@@ -4187,7 +4204,7 @@ SELECT *FROM user WHERE age BETWEEN 1 AND 10;
 
 #### 排序与分页
 
-```SQL
+```sql
 -- 排序 ASC升序(默认) DESC降序
 SELECT * FROM user ORDER BY age DESC, id ASC;
 
@@ -4200,7 +4217,7 @@ SELECT * FROM user LIMIT 3;表示排序后的前三个
 
 `COUNT SUM AVG MAX MIN`
 
-```SQL
+```sql
 SELECT
 COUNT(*) AS 总人数,
 AVG(age) AS 平均年龄,
@@ -4214,7 +4231,7 @@ FROM user;
 
 - WHERE：分组前过滤；HAVING：分组后过滤
 
-```SQL
+```sql
 SELECT age,COUNT(*) num FROM user GROUP BY age HAVING num>1;
 ```
 
@@ -4232,13 +4249,13 @@ SELECT *FROM user WHERE exp BETWEEN 1 AND 3;
 
 **生产环境必须加WHERE，否则全表更新**
 
-```SQL
+```sql
 UPDATE user SET password='888888',age=25 WHERE id=1;
 ```
 
 ### 4\.4 删除 DELETE
 
-```SQL
+```sql
 -- 条件删除
 DELETE FROM user WHERE id=5;
 -- 清空表，自增ID不重置
@@ -4257,7 +4274,7 @@ TRUNCATE TABLE user;
 
 ### 5\.1 内连接 INNER JOIN（取交集，只返回两个表中都有的数据）
 
-```SQL
+```sql
 SELECT u.username,o.order_name
 FROM user u
 INNER JOIN `order` o
@@ -4266,7 +4283,7 @@ ON u.id = o.uid;
 
 ### 5\.2 左连接 LEFT JOIN（左表全部，右表匹配，右表没有用NULL填充）
 
-```SQL
+```sql
 SELECT u.username,o.order_name
 FROM user u
 LEFT JOIN `order` o
@@ -4279,7 +4296,7 @@ ON u.id = o.uid;
 
 ### 5\.4 子查询
 
-```SQL
+```sql
 SELECT * FROM user WHERE id IN (SELECT DISTINCT uid FROM `order`);
 -- exists(子查询)判断子查询的结果是否存在,结果只返回0或1，0表示没有,1表示存在
 SELECT exists(SELECT * FROM player WHERE level>100)
@@ -4289,7 +4306,7 @@ SELECT exists(SELECT * FROM player WHERE level>100)
 
 ### 6\.1 创建索引
 
-```SQL
+```sql
 -- 普通索引
 CREATE INDEX idx_user_name ON user 表名(username)字段名;
 -- 唯一索引
@@ -4304,7 +4321,7 @@ alter table fast add index name_index (name)
 
 ### 6\.2 查看、删除索引
 
-```SQL
+```sql
 SHOW INDEX FROM user;
 DROP INDEX idx_user_name ON user;
 ```
@@ -4323,7 +4340,7 @@ DROP INDEX idx_user_name ON user;
 
 ### 7\.1 事务语法
 
-```SQL
+```sql
 START TRANSACTION;
 
 UPDATE account SET money=money-100 WHERE id=1;
@@ -4351,7 +4368,7 @@ ROLLBACK; -- 回滚撤销
 
 ### 8\.1 视图 VIEW
 
-```SQL
+```sql
 -- 创建视图
 CREATE VIEW v_user_info 自定义视图名称
 AS 
@@ -4368,7 +4385,7 @@ SELECT id,username,age FROM user WHERE age<=18
 
 ### 8\.2 内置常用函数
 
-```SQL
+```sql
 -- 字符串函数
 SELECT CONCAT('张','三');
 SELECT SUBSTRING('abcde',1,3);
@@ -4383,7 +4400,7 @@ SELECT ROUND(3.1415,2);
 
 ### 8\.3 IF / CASE 判断
 
-```SQL
+```sql
 -- IF单条件
 SELECT username,IF(age>=18,'成年','未成年') AS status FROM user;
 
@@ -4400,7 +4417,7 @@ FROM user;
 
 ## 9\. 用户与权限管理
 
-```SQL
+```sql
 -- 创建用户
 CREATE USER 'test'@'localhost' IDENTIFIED BY '123456';
 
@@ -4431,3 +4448,554 @@ DROP USER 'test'@'localhost';
 
 ## GORM
 
+GORM 是 Go 语言主流 ORM（对象关系映射）框架，通过 Go 结构体映射 MySQL 数据表，自动生成 SQL、防 SQL 注入、简化数据库操作。 依赖驱动：`gorm.io/driver/mysql`
+
+### 1.1 安装依赖
+
+```bash
+go get gorm.io/gorm
+go get gorm.io/driver/mysql
+```
+
+### 1.2 MySQL 数据库连接模板
+
+```go
+package main
+
+import (
+	"gorm.io/driver/mysql"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+	"log"
+	"time"
+)
+
+// InitDB 初始化GORM连接MySQL
+func InitDB() *gorm.DB {
+	// DSN格式：用户名:密码@tcp(IP:端口)/数据库?参数
+	// 生产完整DSN，增加超时参数
+	dsn := "root:123456@tcp(127.0.0.1:3306)/test_db?charset=utf8mb4&parseTime=True&loc=Asia%2FShanghai&timeout=5s&readTimeout=30s&writeTimeout=30s"
+
+	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Info), // 开发：打印完整SQL日志
+		// 生产环境配置日志：只打印错误SQL
+		// Logger: logger.Default.LogMode(logger.Error),
+	})
+	if err != nil {
+		log.Fatal("数据库连接失败:", err)
+	}
+
+	// 配置数据库连接池
+	sqlDB, _ := db.DB()
+	sqlDB.SetMaxOpenConns(20)                  // 最大并发连接数，超出请求阻塞等待
+	sqlDB.SetMaxIdleConns(5)                   // 常驻空闲连接，减少连接创建开销
+	sqlDB.SetConnMaxLifetime(1 * time.Hour)    // 连接最大存活时间，必须小于MySQL默认8小时断开时间
+	sqlDB.SetConnMaxIdleTime(30 * time.Minute) // 空闲连接超时，释放闲置连接，防止连接泄露
+
+	return db
+}
+```
+
+#### DSN 格式详解
+
+```
+用户名:密码@tcp(地址:端口)/数据库名?charset=utf8mb4&parseTime=True&loc=Asia%2FShanghai
+dsn := "root:密码@tcp(127.0.0.1:3306)/books?charset=utf8mb4&parseTime=True&loc=Asia%2FShanghai"
+```
+
+1. `/` 区分规则：`?` 前的分隔 `/` 是语法，无需编码；仅**参数内部特殊字符**需要 URL 编码
+2. 核心参数说明
+
+- `charset=utf8mb4`：支持 emoji 表情，禁止使用 utf8
+- `parseTime=True`：自动解析 time.Time 时间类型，必填
+- `loc=Asia%2FShanghai`：东八区，防止时间存为 UTC 时差 8 小时
+- `timeout/readTimeout/writeTimeout`：连接、读写超时，生产环境必加
+
+**常见需要编码的字符：**
+
+| 字符 | 编码  | 示例                  |
+| ---- | ----- | --------------------- |
+| `/`  | `%2F` | `Asia%2FShanghai`     |
+| `@`  | `%40` | 密码包含 @符号时编码  |
+| `&`  | `%26` | 密码包含 & 符号时编码 |
+
+### 2. 结构体映射数据表规则
+
+### 2.1 基础映射规则
+
+1. 结构体大驼峰 → 数据表小写下划线复数：`User` → `users`
+2. 结构体字段大驼峰 → 字段小写下划线：`UserName` → `user_name`
+3. `gorm:"primaryKey"` 标记主键，`autoIncrement` 自增
+4. `column:xxx` 手动指定数据库列名
+5. `size/not null/default/comment` 映射字段约束
+
+### 2.2 内置 gorm.Model（软删除必备）
+
+开发中 90% 表都会内嵌，自动携带主键、创建 / 更新时间、软删除标记
+
+```go
+// gorm.Model 等价以下四行
+type Model struct {
+	ID        uint           `gorm:"primaryKey;autoIncrement;comment:主键"`
+	CreatedAt time.Time      `gorm:"autoCreateTime;comment:创建时间"`
+	UpdatedAt time.Time      `gorm:"autoUpdateTime;comment:更新时间"`
+	DeletedAt gorm.DeletedAt `gorm:"index;comment:软删除标记"`
+}
+```
+
+### 2.3 四大字段作用
+
+1. **ID**：默认主键，自增无符号整数
+2. **CreatedAt**：创建记录时自动写入当前时间，不会自动修改
+3. **UpdatedAt**：新增、每次更新记录都会刷新为当前时间
+4. **DeletedAt**：实现软删除
+   - 调用 `db.Delete(&user)` 不会真正 delete 数据
+   - 只会给 DeletedAt 写入时间戳
+   - 普通查询 `db.Find()` 自动忽略有删除时间的数据
+   - 查已删除数据：`db.Unscoped().Find()`
+
+### 2.4 完整模型定义示例
+
+```go
+import "time"
+
+// 嵌套JSON结构体
+type Gezi struct {
+	Yuwen   int `json:"yuwen"`
+	Math    int `json:"math"`
+	English int `json:"english"`
+	Physics int `json:"physics"`
+}
+
+type Student struct {
+	gorm.Model
+	Name  string `gorm:"not null;size:50;comment:学生姓名"`
+	Age   int    `gorm:"default:18;comment:学生年龄"`
+	// 序列化JSON存储，type:json 指定mysql字段类型为json而非longtext
+	Score Gezi `gorm:"serializer:json;type:json;comment:学生分数" json:"score"`
+	// 联合唯一索引
+	CardNo string `gorm:"size:20;uniqueIndex:idx_name_card;comment:学号"`
+	// 普通单列索引
+	ClassId uint `gorm:"index;comment:班级id"`
+	// 忽略字段，不映射数据库
+	TempData string `gorm:"-"`
+	// 仅创建可写入，更新不可修改
+	CreateOnly string `gorm:"<-:create"`
+}
+
+type User struct {
+	ID         uint      `gorm:"primaryKey;autoIncrement;comment:主键ID"`
+	Username   string    `gorm:"size:50;not null;unique;comment:用户名"`
+	Password   string    `gorm:"size:100;not null;comment:密码"`
+	Age        int       `gorm:"default:18;comment:年龄"`
+	Status     string    `gorm:"size:10;default:normal;comment:账号状态:normal/ban"`
+	CreateTime time.Time `gorm:"autoCreateTime;comment:创建时间"`
+	UpdateTime time.Time `gorm:"autoUpdateTime;comment:更新时间自动修改"`
+}
+```
+
+**serializer:json 补充说明**
+
+1. 自动序列化 / 反序列化，无需手动处理 json 字符串
+2. 零值结构体存入数据库为`{}`，不会存 NULL
+3. 增加`type:json`标签，数据库字段为 JSON 类型，支持 SQL 原生 JSON 查询
+
+### 2.5 自动迁移建表
+
+```go
+db := InitDB()
+// 根据结构体自动创建/更新数据表
+err := db.AutoMigrate(&User{}, &Student{})
+if err != nil {
+	log.Fatal(err)
+}
+```
+
+#### AutoMigrate 致命坑（生产必看）
+
+1. **仅新增字段、新增索引；不会删除字段、不会修改字段长度 / 类型**
+2. 仅本地开发使用，线上禁止直接执行，生产使用专业迁移工具 gorm-migrate
+
+### 3. GORM 核心 CRUD 操作
+
+### 3.1 新增 Create
+
+```go
+db := InitDB()
+
+// 单条插入
+u := User{
+	Username: "zhangsan",
+	Password: "123456",
+	Age:      20,
+}
+db.Create(&u) // 插入成功后自动回填主键ID
+
+// Omit：忽略字段，使用数据库默认值
+u2 := User{Username: "lisi", Password: "666666"}
+db.Omit("Age").Create(&u2) // age不赋值，使用default:18
+
+// Select：仅插入指定字段
+db.Select("Username", "Password").Create(&u2)
+
+// 批量插入
+users := []User{
+	{Username: "lisi", Password: "666"},
+	{Username: "wangwu", Password: "777"},
+}
+db.Create(&users)
+
+// 大批量数据分批插入，避免数据包过大
+db.CreateInBatches(users, 200) // 每200条执行一次insert
+```
+
+### 3.2 查询 Query
+
+```go
+var user User
+var users []User
+
+// 主键查询（仅默认ID主键可用简写）
+db.First(&user, 1)
+// SQL：SELECT * FROM `users` WHERE `users`.`id` = 1 ORDER BY `users`.`id` LIMIT 1;
+db.Take(&user, 1)
+
+// 条件Where查询
+// 1. 字符串条件
+db.Where("username = ?", "zhangsan").First(&user)
+db.Where("age > ? AND username LIKE ?", 18, "%zhang%").Find(&users)
+// 2. 结构体等值查询（自动忽略零值）
+db.Where(&User{Username: "zhangsan", Age: 20}).Find(&users)
+
+// OR / NOT 查询
+db.Where("age > ?", 20).Or("username = ?", "lisi").Find(&users)
+db.Not("username = ?", "zhangsan").Find(&users)
+
+// IN查询
+db.Where("age IN (?)", []int{18, 20, 22}).Find(&users)
+
+// 分页
+limit := 10
+offset := (2 - 1) * limit
+db.Limit(limit).Offset(offset).Find(&users)
+// 封装分页通用作用域简化代码
+db.Scopes(Pagination(2, 10)).Find(&users)
+
+// 排序
+db.Order("age desc, id asc").Find(&users)
+
+// 指定字段查询
+db.Select("id,username,age").Find(&users)
+// 只查询单列，直接存入切片
+var names []string
+db.Model(&User{}).Select("username").Scan(&names)
+
+// 统计总数
+var count int64
+db.Model(&User{}).Where("age > ?", 18).Count(&count)
+
+// Exists 判断数据是否存在（性能优于Count）
+var exists bool
+db.Select("1").Where("username = ?", "zhangsan").Limit(1).Scan(&exists)
+if exists {
+	fmt.Println("用户已存在")
+}
+```
+
+#### 查询方法对比表
+
+| 方法  | 逻辑                                                     | 没找到数据报错？ |
+| ----- | -------------------------------------------------------- | ---------------- |
+| First | 按主键升序取第一条；条件匹配不到返回 `ErrRecordNotFound` | 报错             |
+| Take  | 随机取一条；条件匹配不到返回 `ErrRecordNotFound`         | 报错             |
+| Last  | 主键降序取第一条                                         | 报错             |
+| Find  | 查询多条，无数据不报错，返回空切片                       | 不报错           |
+
+#### 3.2.1 自定义主键场景
+
+如果主键字段不叫 `ID`，必须手动标记 `primaryKey`，**不能使用数字简写查询**
+
+```go
+type User struct {
+	UserId uint `gorm:"primaryKey;column:user_id"` // 自定义主键
+	Name   string
+}
+// ❌ 错误简写
+db.First(&user, 1)
+// ✅ 正确写法，显式条件
+db.First(&user, "user_id = ?", 1)
+```
+
+#### 3.2.2 复合主键
+
+复合主键无法简写查询，必须拼接 Where 多条件
+
+```go
+type UserRole struct {
+	UserId uint `gorm:"primaryKey"`
+	RoleId uint `gorm:"primaryKey"`
+}
+// 查询 user_id=1, role_id=2
+db.Where("user_id=? AND role_id=?", 1, 2).Take(&ur)
+```
+
+#### 3.2.3 记录不存在错误判断（业务必写）
+
+First/Take/Last 查不到数据不会 panic，会返回固定错误，区分空数据和数据库异常
+
+```go
+import "errors"
+
+err := db.Where("id=?", 999).First(&user).Error
+if errors.Is(err, gorm.ErrRecordNotFound) {
+	// 业务：数据不存在，返回前端404
+} else if err != nil {
+	// 数据库异常
+}
+```
+
+#### 3.2.4 软删除查询规则
+
+内嵌`gorm.Model`自动开启软删除，正常查询自动过滤已删除数据
+
+```go
+// 仅查询未删除数据（默认）
+db.Find(&users)
+// Unscoped：查询包含已软删除的数据
+db.Unscoped().Where("id=?", 1).First(&user)
+```
+
+#### 3.2.5 通用分页作用域 Scope（复用分页逻辑）
+
+```go
+// 封装分页公共方法
+func Pagination(page, size int) func(db *gorm.DB) *gorm.DB {
+	return func(db *gorm.DB) *gorm.DB {
+		return db.Limit(size).Offset((page - 1) * size)
+	}
+}
+```
+
+### 3.3 更新 Update
+
+```go
+var user User
+db.First(&user, 1)
+
+// 单个字段更新
+db.Model(&user).Update("age", 25)
+
+// map多字段更新：零值会更新到数据库
+db.Model(&user).Updates(map[string]any{
+	"age":      26,
+	"password": "newpwd",
+})
+
+// 结构体更新：自动忽略零值，仅更新有值字段（推荐日常局部更新）
+userUpdate := User{Username: "newName"}
+db.Model(&user).Updates(userUpdate) // age=0不会覆盖库中原有age
+
+// 强制更新结构体零值：搭配Select指定字段
+db.Model(&user).Select("Username", "Age").Updates(User{Username: "test", Age: 0})
+
+// 表达式自增/自减（库存、点赞、年龄，并发安全）
+// age = age + 1
+db.Model(&User{}).Where("id=?", 1).Update("age", gorm.Expr("age + ?", 1))
+// 库存减5
+db.Model(&Product{}).Update("stock", gorm.Expr("stock - ?", 5))
+
+// 批量条件更新
+db.Model(&User{}).Where("username = ?", "lisi").Update("age", 30)
+```
+
+#### db.Save 全量更新
+
+```go
+type User struct {
+	ID   uint
+	Name string
+	Age  int
+}
+
+// 1. 新增（无主键值 → INSERT）
+user := User{Name: "张三", Age: 18}
+db.Save(&user)
+
+// 2. 更新（存在主键 → UPDATE 全字段覆盖，零值会清空原有数据）
+db.First(&user, 1)
+user.Name = "李四"
+user.Age = 0 // 零值会更新入库
+db.Save(&user)
+
+// Save 指定字段更新，忽略其他字段
+db.Select("name", "age").Save(&user)
+```
+
+#### 更新方法对比表
+
+| 方法                              | 更新范围     | 零值处理           | 适用场景               |
+| --------------------------------- | ------------ | ------------------ | ---------------------- |
+| `db.Save(&u)`                     | 全部字段     | 零值会覆盖库数据   | 完整表单提交，全量替换 |
+| `db.Model(&u).Update("name","a")` | 单个字段     | 零值会更新         | 仅修改单个字段         |
+| `db.Model(&u).Updates(map)`       | 多个指定字段 | map 内零值会更新   | 需要主动清空某些字段   |
+| `db.Model(&u).Updates(struct)`    | 多个指定字段 | 结构体零值自动忽略 | 日常局部更新，推荐     |
+
+#### 安全机制：禁止无条件全表更新
+
+```go
+// ❌ GORM直接拦截，报错防止误操作清空全表
+db.Model(&User{}).Update("age", 18)
+// ✅ 必须添加条件
+db.Model(&User{}).Where("1=1").Update("age", 18)
+```
+
+### 3.4 删除 Delete
+
+```go
+// 软删除（内嵌gorm.Model，仅填充deleted_at时间，不物理删除）
+db.Delete(&User{}, 1)
+
+// Unscoped 物理彻底删除
+db.Unscoped().Delete(&User{}, 1)
+
+// 条件批量软删除
+db.Where("age < ?", 18).Delete(&User{})
+
+// 恢复软删除数据：将deleted_at置空
+db.Unscoped().Model(&User{}).Where("id=?", 1).Update("deleted_at", nil)
+```
+
+### 4. GORM 进阶常用功能
+
+### 4.1 事务
+
+#### 方式 1：手动事务（Begin/Rollback/Commit）
+
+```go
+tx := db.Begin()
+
+// 执行数据库操作
+if err := tx.Create(&u1).Error; err != nil {
+	tx.Rollback() // 出错回滚
+	return
+}
+tx.Create(&u2)
+
+tx.Commit() // 正常提交
+```
+
+#### 方式 2：自动事务（企业推荐，代码简洁）
+
+内部自动处理回滚与提交，操作必须使用 tx 对象，不能用原始 db
+
+```go
+err := db.Transaction(func(tx *gorm.DB) error {
+	if err := tx.Create(&u1).Error; err != nil {
+		return err // 返回错误自动回滚
+	}
+	tx.Create(&u2)
+	return nil // 无错误自动提交
+})
+if err != nil {
+	fmt.Println("事务执行失败")
+}
+```
+
+### 4.2 原生 SQL 执行
+
+```go
+var list []User
+db.Raw("SELECT * FROM users WHERE age > ?", 18).Scan(&list)
+
+// 执行更新/删除原生SQL
+db.Exec("UPDATE users SET age = ? WHERE id = ?", 22, 1)
+```
+
+### 4.3 预加载关联查询 Preload（解决 N+1 查询）
+
+适用于一对多、一对一表关联，一次性查询主表 + 关联表数据
+
+```go
+// 一对多示例：用户 拥有多个订单
+type User struct {
+	gorm.Model
+	Name   string
+	Orders []Order // 一对多关联
+}
+type Order struct {
+	gorm.Model
+	UserId uint  // 外键关联用户ID
+	Price  float64
+}
+
+// 预加载用户对应的全部订单
+var user User
+db.Preload("Orders").First(&user, 1)
+```
+
+### 4.4 模型生命周期钩子（BeforeCreate/AfterUpdate）
+
+新增、更新、删除前后自动执行自定义逻辑，常用于密码加密、数据赋值
+
+```go
+// 用户创建前自动加密密码
+func (u *User) BeforeCreate(tx *gorm.DB) error {
+	u.Password = Md5Encrypt(u.Password)
+	return nil
+}
+```
+
+### 5. 生产环境避坑与最佳实践（面试高频）
+
+1. SQL 防注入：禁止手动拼接 SQL 字符串，统一使用`?`占位符传参；
+2. 更新区分：局部修改优先`Updates(结构体)`，避免 Save 全量覆盖零值；
+3. 迁移规范：线上禁用 AutoMigrate，使用专业迁移脚本工具；
+4. 连接池配置：必须设置连接超时参数，防止连接泄露、MySQL 断开报错；
+5. 软删除规范：所有业务表内嵌`gorm.Model`，统一使用 Delete 软删除；
+6. 空数据判断：First/Take 查询必须捕获`gorm.ErrRecordNotFound`区分业务空数据与数据库异常；
+7. 批量数据：上万条插入使用 CreateInBatches 分批写入，避免超大 SQL 包；
+8. 并发更新：库存、点赞自增使用`gorm.Expr`表达式，禁止先查后改（并发超卖）；
+9. 时间规范：DSN 统一配置 Asia/Shanghai 时区，避免时差问题；
+10. 字符集：全部使用 utf8mb4，兼容 emoji 表情。
+
+### 6. 拓展：Gin + GORM 整合简单示例（贴合你的图书管理项目）
+
+### 全局初始化 DB
+
+```go
+// global/global.go
+package global
+import "gorm.io/gorm"
+var DB *gorm.DB
+```
+
+### main 全局注入
+
+```go
+func main() {
+	global.DB = InitDB()
+	r := gin.Default()
+	r.POST("/book/create", controller.CreateBook)
+	r.Run(":8080")
+}
+```
+
+### 控制器 CRUD（搭配你之前统一响应封装 Fail/Success）
+
+```go
+func CreateBook(c *gin.Context) {
+	var req Book
+	err := c.ShouldBindJSON(&req)
+	if err != nil {
+		Fail(c, 400, "参数校验失败"+err.Error())
+		return
+	}
+	req.ID = uuid.NewString()
+	err = global.DB.Create(&req).Error
+	if err != nil {
+		Fail(c, 500, "创建图书失败")
+		return
+	}
+	Success(c, req)
+}
+```

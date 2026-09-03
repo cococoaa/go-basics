@@ -4999,3 +4999,1264 @@ func CreateBook(c *gin.Context) {
 	Success(c, req)
 }
 ```
+
+## JWT
+
+# Gin\-JWT 学习文档
+
+# Gin‑JWT 学习文档
+
+> 依赖：
+
+```Bash
+go get github.com/gin-gonic/gin
+go get github.com/golang-jwt/jwt/v5
+```
+
+## 目录
+
+1. JWT 基础概念
+
+2. JWT 三部分结构
+
+3. 常用 Claims 载荷字段
+
+4. Go 生成 JWT 代码基础语法
+
+5. Go 解析 JWT 基础语法
+
+6. ✅重点：Gin JWT 拦截器（中间件）原理 \+ 完整代码
+
+7. JWT 存在的问题
+
+8. Redis 如何解决 JWT 注销问题
+
+9. 常见坑点
+
+10. 安全加固对比（旧隐患代码 vs 生产加固代码）
+
+11. 工业级双Token机制 AccessToken \+ RefreshToken
+
+12. 密钥安全规范
+
+13. Payload载荷存储最佳实践
+
+14. 前端存储JWT安全建议
+
+15. 面试速记问答
+
+---
+
+## 1\.JWT 基础概念
+
+**JWT\(JSON Web Token\)**：是一种**无状态**的身份认证凭证。
+
+> 无状态：服务端不需要在服务器内存 / 数据库保存会话信息，所有用户信息加密放在 token 字符串里交给客户端存储。
+
+流程：
+
+1. 用户登录，账号密码校验通过 → 服务端生成 JWT 字符串返回给前端
+
+2. 前端把 token 存到 localStorage/cookie
+
+3. 后续每次请求，HTTP Header 带上 `Authorization: token字符串`
+
+4. 服务端中间件拦截请求，校验 token 签名、是否过期；校验通过才放行接口
+
+> 和 session 对比
+
+- Session：服务端存会话，客户端只存 sessionId；可以主动销毁会话；需要存储。
+
+- JWT：会话数据全部放在 token，服务端不存；**本身不能主动失效**。
+
+## `jwt.NewWithClaims(signingMethod, claims) *jwt.Token`
+
+**作用：创建一个未签名的 Token 对象，只是内存对象，还不是最终给前端的 token 字符串。**
+
+### 参数
+
+1. 第 1 参数：签名算法
+
+- `jwt.SigningMethodHS256`：HS256 对称加密（最常用）
+
+- 还有 HS384、HS512；RSA 非对称 `jwt.SigningMethodRS256`
+
+1. 第 2 参数：Claims 载荷，可以是 `jwt.MapClaims` 或者自定义结构体（实现`jwt.Claims`）
+
+- `jwt.MapClaims` 本质：`map[string]any`
+
+### 返回值
+
+- 返回 `*jwt.Token` 指针对象（内存对象，**不是字符串**）
+
+- `err` 不在这个函数返回！**这个函数不会出错，错误出现在后面 ****`SignedString()`**
+
+```Go
+claims := jwt.MapClaims{
+    "username":"admin",
+    "exp": time.Now().Add(2*time.Hour).Unix(),
+}
+// 入参：算法 + 载荷
+token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+// token 类型：*jwt.Token
+```
+
+> 注意：此时 token 只是内存结构体，不能返回前端，**必须调用 SignedString 签名**。
+
+## time 包在 JWT 载荷中常用语法
+
+> JWT 标准字段 `exp` / `iat` / `nbf` 存储：**Unix 时间戳，单位：秒**
+
+> **`exp`**** 必须是**秒\*\* `.Unix()`，不要 `.UnixMilli()`。
+
+### 1）time\.Now\(\)
+
+```Go
+now := time.Now()
+// 返回 time.Time 类型：本地系统当前时间，时间对象，不是数字
+```
+
+### 2）\.Unix \(\) ✅JWT 最常用
+
+```Go
+sec := time.Now().Unix()
+// 返回 int64，Unix时间戳【秒】
+// ✅用于给 exp、iat、nbf赋值
+```
+
+❌禁止：`time.Now().UnixMilli()` 返回**毫秒**，放进 exp 会导致 token 立刻过期！
+
+### 3）时间加减：Add \(\) 设置过期时间
+
+```Go
+// 当前时间 + 2小时
+twoHourLater := time.Now().Add(2 * time.Hour)
+exp := twoHourLater.Unix() // 转为秒时间戳
+claims := jwt.MapClaims{
+        "username": "admin",
+        "exp":      exp, // 填入秒时间戳
+}
+```
+
+支持的 Duration 常量：
+
+- `time.Hour` 小时
+
+- `time.Minute` 分钟
+
+- `time.Second` 秒
+  示例：
+
+```Go
+exp: time.Now().Add(time.Hour * 2).Unix(),   // 2小时过期
+exp: time.Now().Add(time.Minute * 30).Unix(),// 30分钟过期
+exp: time.Now().Add(time.Second * 120).Unix(),//120秒过期
+```
+
+### 4）jwt/v5 内置 RegisteredClaims（自定义结构体用）
+
+**使用****`jwt.RegisteredClaims`****自定义结构体，用****`jwt.NewNumericDate(timeObj)`****，不要手动传时间戳数字。**
+
+```Go
+type UserClaims struct {
+        Username string `json:"username"`
+        UserID   int    `json:"user_id"`
+        jwt.RegisteredClaims
+}
+// 签发时
+claims := UserClaims{
+        Username: "admin",
+        UserID:   1001,
+        RegisteredClaims: jwt.RegisteredClaims{
+                ExpiresAt: jwt.NewNumericDate(time.Now().Add(2 * time.Hour)), // 过期时间
+                IssuedAt:  jwt.NewNumericDate(time.Now()),                    // 签发时间 iat
+        },
+}
+```
+
+- `jwt.NewNumericDate(t time.Time)`：把`time.Time`转为 jwt 需要的时间对象
+
+> 使用 RegisteredClaims 时，**不需要手动写\.Unix \(\)**，库内部自动处理秒时间戳。
+
+### 5）时间戳秒转回 time\.Time
+
+当你拿到一个 exp 时间戳（int64 秒），想还原时间对象：
+
+```Go
+expTs := int64(1756000000)
+t := time.Unix(expTs, 0)
+// 参数1：秒；参数2：纳秒
+fmt.Println(t)
+```
+
+## `token.SignedString(secret) (tokenString string, err error)`
+
+**作用：使用密钥对 token 做签名，生成最终的 ****`.`**** 分割的 JWT 字符串，返回给前端。**
+
+### 参数
+
+- `secret`：**\[\]byte 字节切片**，密钥。 ❌错误：传字符串 `"abc123"` ✅正确：`[]byte("abc123")`
+
+### 返回值
+
+1. `tokenString string`：最终 JWT 字符串 `xxxx.yyyyy.zzzzz`，交给前端存起来
+
+2. `err error`：错误：密钥为空、算法不支持等
+
+```Go
+secret := []byte("my-secret-123456")
+tokenStr, err := token.SignedString(secret)
+if err != nil {
+    // 签名失败
+}
+// tokenStr：字符串，返回前端
+```
+
+> ✨总结： `NewWithClaims`：造 token 对象；`SignedString`：签名产出字符串。
+
+## 3\. `jwt.Parse(tokenString string, keyFunc func(*jwt.Token) (interface{}, error)) (*jwt.Token, error)`
+
+**作用：解析前端传过来的 token 字符串，校验签名、校验 exp 过期时间。**
+
+### 参数
+
+1. 第 1 参数：`tokenString string`，前端 http 传过来的 token 原始字符串。
+
+2. 第 2 参数：**密钥回调函数 keyFunc**
+
+```Go
+func(token *jwt.Token) (interface{}, error) {
+    return secret, nil
+}
+```
+
+- 入参：解析出来的`*jwt.Token`对象（还没校验签名）
+
+- 返回值 1：密钥（必须`[]byte`）；返回值 2：error
+
+> 框架内部逻辑：调用你这个函数拿到密钥，去校验签名是否合法。
+
+### 返回值
+
+1. `*jwt.Token`：解析后的 token 内存对象
+
+2. `err error`：解析失败原因 常见 err 场景：
+
+- token 格式错误，少`.`
+
+- 签名不匹配（密钥错误、token 被篡改）
+
+- token 已经过期 \(exp 时间到\)
+
+- 算法不匹配
+
+> ⚠️重要：**err \!= nil 就代表校验失败，直接 401 拦截**。
+
+❌旧版本（存在安全隐患：未校验alg算法，存在算法混淆攻击，仅学习对比，不要上生产）
+
+```Go
+tokenParse, err := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) {
+        return []byte("my‑secret‑123456"), nil
+})
+```
+
+✅加固版本（生产推荐：校验签名算法白名单，拒绝none/其他非法算法）
+
+```Go
+tokenParse, err := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) {
+        // 校验必须是HMAC‑HS256算法
+        if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+                return nil, fmt.Errorf("非法签名算法：%v", token.Header["alg"])
+        }
+        return []byte("my‑secret‑123456"), nil
+})
+```
+
+> 💡知识点：Header里面的`alg`是客户端可控，攻击者可以篡改alg为`none`绕过签名校验；必须服务端做算法白名单校验。
+
+### 拓展：`jwt.ParseWithClaims` 生产用法
+
+> 当使用**自定义结构体UserClaims**，可以直接使用`ParseWithClaims`，省去手动做类型断言。
+
+```Go
+// UserClaims 自定义载荷结构体
+type UserClaims struct {
+        Username string `json:"username"`
+        UserID   int    `json:"user_id"`
+        jwt.RegisteredClaims
+}
+
+// ❌旧方式：jwt.Parse + 手动类型断言
+tokenParse, err := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) {
+        if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+                return nil, fmt.Errorf("非法签名算法：%v", token.Header["alg"])
+        }
+        return secret, nil
+})
+if err != nil || !tokenParse.Valid {
+        return err
+}
+uc, ok := tokenParse.Claims.(*UserClaims) // 需要手动断言
+if !ok {
+        return fmt.Errorf("claims解析失败")
+}
+
+// ✅推荐方式：ParseWithClaims，自动填充结构体，不需要手动断言
+uc := &UserClaims{}
+tokenParse, err := jwt.ParseWithClaims(tokenStr, uc, func(token *jwt.Token) (interface{}, error) {
+        if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+                return nil, fmt.Errorf("非法签名算法：%v", token.Header["alg"])
+        }
+        return secret, nil
+})
+if err != nil || !tokenParse.Valid {
+        return err
+}
+// 直接使用uc.Username、uc.UserID，无需再次断言
+fmt.Println(uc.UserID, uc.Username)
+```
+
+- `tokenParse`：**`*jwt.Token`****指针对象（内存结构体），不是密钥，不是字符串！**
+
+> 和登录时 `token := jwt.NewWithClaims(...)` 返回的是同一种类型结构体。
+> `*jwt.Token`结构体内部主要字段：
+
+1. `Header map[string]any`：JWT 头部，算法信息
+
+2. `Claims jwt.Claims`：**载荷接口，存放用户数据（username/userID/exp）**，这就是我们要拿的数据。
+
+3. `Signature []byte`：解析出来的签名部分
+
+4. `Valid bool`：bool 标记，签名、过期校验是否通过。
+
+> 总结：
+
+- `tokenStr`：前端传过来的**字符串**
+
+- `tokenParse`：解析之后，Go 内存里的\*\*`*jwt.Token`结构体对象\*\*。
+
+- secret：后端本地密钥，**不会出现在 tokenParse 里面**，只用于校验。
+
+> 回调函数里面的形参 `func(token *jwt.Token)`，这个入参 token 也是解析出来还没校验的`*jwt.Token`对象，可以读取 Header 拿到算法，一般 demo 直接返回 secret 即可。
+
+---
+
+## 4\. `token.Valid` 布尔值
+
+类型：`bool`
+
+- `true`：签名校验通过，并且 exp 没有过期
+
+- `false`：校验不通过
+
+> 注意：只要 `jwt.Parse` 返回 err 非 nil，`token.Valid` 一定是 false。 标准写法：`if err != nil || !token.Valid { 拦截 }`
+
+❌旧版本：全部错误统一返回“token无效”，无法区分过期、篡改、格式错误
+
+```Go
+if err != nil || !tokenParse.Valid {
+        c.AbortWithStatusJSON(401, gin.H{"code":401,"msg":"token无效或者已过期: " + err.Error()})
+        return
+}
+```
+
+✅加固版本：使用jwt库的错误常量区分不同错误，给前端精准提示
+
+```Go
+import "errors"
+
+if err != nil || !tokenParse.Valid {
+        var msg string
+        switch {
+        case errors.Is(err, jwt.ErrTokenExpired):
+                msg = "token已过期，请刷新令牌"
+        case errors.Is(err, jwt.ErrTokenSignatureInvalid):
+                msg = "token签名非法，可能被篡改"
+        default:
+                msg = "token校验失败"
+        }
+        c.AbortWithStatusJSON(401, gin.H{"code": 401, "msg": msg})
+        return
+}
+```
+
+```Go
+if err != nil || !tokenParse.Valid {
+    c.AbortWithStatusJSON(401, gin.H{"msg":"token无效"})
+    return
+}
+```
+
+> 坑：不要只判断 `err == nil`，理论上要同时判断 token\.Valid；v5 版本大部分情况 err 不为空的时候 Valid=false，但规范要求两者一起判断。
+
+---
+
+## 5\. `claims, ok := token.Claims.(jwt.MapClaims)` 类型断言
+
+**`token.Claims`****是接口，不能直接****`claims["key"]`****，必须先断言。**
+**类型断言务必接收第二个返回值****`ok`****，防止 panic。**
+
+### `token.Claims`
+
+属性：`token.Claims`，类型是接口 `jwt.Claims`，存放载荷数据。
+
+> Go 接口不能直接拿 key 取值，必须**类型断言**转成实际类型。
+> 语法：
+
+```Go
+claims, ok := token.Claims.(jwt.MapClaims)
+```
+
+### 参数 / 解释
+
+- `token.Claims`：接口变量
+
+- `jwt.MapClaims`：目标类型（`map[string]any`）
+
+### 返回两个值
+
+1. `claims`：断言成功 → `jwt.MapClaims`（map，可以 `claims["username"]`取值）；断言失败为 nil
+
+2. `ok bool`
+
+   - `ok=true`：断言成功，可以使用 claims
+
+   - `ok=false`：类型不匹配，claims 不可用
+
+```Go
+claims, ok := token.Claims.(jwt.MapClaims)
+if !ok {
+    // 载荷解析异常，拦截401
+    return
+}
+username := claims["username"].(string)
+userID := claims["userID"].(float64) // jwt数字解析出来是float64！！坑点
+```
+
+> ⚠️大坑： JWT json 解析数字全部为`float64`，即使你存 int。
+
+```Go
+// 错误
+userID := claims["userID"].(int) // panic
+// 正确
+userID := int(claims["userID"].(float64))
+```
+
+> 如果是自定义结构体 Claims：
+
+```Go
+uc, ok := token.Claims.(*UserClaims)
+```
+
+## 类型断言（重点，JWT 必踩坑）
+
+### 基础语法
+
+```Go
+值, ok := 接口变量.(目标类型)
+```
+
+- 如果 `ok == true`：断言成功，`值` 就是目标类型
+
+- 如果 `ok == false`：断言失败，`值` 为该类型零值，**不会 panic**
+
+> ⚠️ 不要省略 `ok`，直接 `token.Claims.(jwt.MapClaims)`，失败会直接 panic 崩溃服务。
+
+### 场景 1：把 jwt\.Claims 接口断言成 MapClaims
+
+```Go
+// token.Claims 是 jwt.Claims 接口类型，不能直接["key"]取值
+claims, ok := token.Claims.(jwt.MapClaims)
+if !ok {
+    // 类型不对，鉴权失败，401
+    return
+}
+// claims 现在本质 map[string]any，可以读取字段
+```
+
+### 场景 2：从 MapClaims 读取各个字段的断言
+
+`jwt.MapClaims` = `map[string]any`，JSON 反序列化规则：
+
+- JSON 字符串 → Go `string`
+
+- JSON 数字 → Go **`float64`****（非常重要！不会是 int）MapClaims 中数字解析出来一定是****`float64`****，不能直接断言 int。**
+
+- JSON 布尔 → `bool`
+  示例载荷数据：
+
+```Go
+claims := jwt.MapClaims{
+        "username": "admin",
+        "userID":   1001,
+        "isAdmin":  true,
+        "exp":      time.Now().Add(2 * time.Hour).Unix(),
+}
+```
+
+读取写法：
+
+```Go
+// ✅字符串
+username, ok := claims["username"].(string)
+if !ok { /*类型错误*/ }
+// ✅数字！！jwt解析出来数字是float64，不能直接断言int！
+userIDFloat, ok := claims["userID"].(float64)
+if !ok { /*类型错误*/ }
+userID := int(userIDFloat) // 转int使用
+// ✅布尔
+isAdmin, ok := claims["isAdmin"].(bool)
+```
+
+> ❌错误示范（会 panic）
+
+```Go
+userID := claims["userID"].(int) // 报错！json数字解析为float64
+```
+
+### 场景 3：自定义 Claims 结构体的类型断言
+
+```Go
+type UserClaims struct {
+        Username string `json:"username"`
+        UserID   int    `json:"user_id"`
+        jwt.RegisteredClaims // 内置 exp,iat,nbf,jti 标准字段
+}
+// 解析token之后断言为自定义结构体指针
+uc, ok := token.Claims.(*UserClaims)
+if !ok {
+        // 失败401
+        return
+}
+// 直接点取值，不需要再二次断言，类型安全
+fmt.Println(uc.Username, uc.UserID)
+fmt.Println(uc.ExpiresAt) // 标准时间字段
+```
+
+### 类型断言总结表
+
+| 原始值        | 断言目标类型                          |
+| ------------- | ------------------------------------- |
+| 字符串        | `(string)`                            |
+| 数字          | `(float64)`，之后手动转 int           |
+| bool          | `(bool)`                              |
+| token\.Claims | `.(jwt.MapClaims)` / `.(*UserClaims)` |
+
+## 6\.`tokenStr := c.GetHeader("Authorization")` Gin 获取请求头
+
+Gin 上下文方法：`c.GetHeader(key string) string`
+
+### 参数
+
+- `"Authorization"`：http 请求头 key 名称，大小写不敏感。
+
+### 返回值
+
+- `string`：请求头对应 value。
+
+- 如果前端没传这个 header，返回**空字符串 ****`""`**。
+
+```Go
+tokenStr := c.GetHeader("Authorization")
+if tokenStr == "" {
+    // 没有携带token，直接401
+    c.AbortWithStatusJSON(401, gin.H{"msg":"缺少token"})
+    return
+}
+```
+
+> 两种 header 约定：
+
+1. 简单模式：`Authorization: eyJhbGci...` → 直接拿值使用
+
+2. Bearer 模式（标准）：`Authorization: Bearer eyJhbGci...` 需要裁剪前缀 7 个字符 `"Bearer "`：
+
+```Go
+import "strings"
+tokenStr := c.GetHeader("Authorization")
+tokenStr = strings.TrimPrefix(tokenStr, "Bearer ")
+if tokenStr == "" {
+    // ...
+}
+```
+
+# 高频坑点汇总
+
+1. `SignedString(secret)` secret 必须`[]byte`，不能直接传字符串。
+
+2. `exp` 是**秒**，`time.Now().Unix()`，不要 UnixMilli 毫秒。
+
+3. MapClaims 里面数字读取出来是`float64`，不能直接断言 int。
+
+4. `jwt.Parse`第二个参数是回调函数，**不是直接传 secret**。
+
+5. `token.Claims`是接口，不能直接`token.Claims["username"]`，必须类型断言。
+
+6. `c.GetHeader()`没有该 header 返回空字符串，不是 nil。
+
+7. `NewWithClaims`得到的是对象，不是字符串，必须 SignedString。
+
+# 完整流程串联（生成 \+ 解析）
+
+```Go
+// ==========【签发】============
+secret := []byte("secret123")
+claims := jwt.MapClaims{
+    "username":"admin",
+    "userID": 1001,
+    "exp": time.Now().Add(time.Hour*2).Unix(),
+}
+// 1. 创建token对象
+token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+// 2. 签名得到字符串返回前端
+tokenStr, err := token.SignedString(secret)
+// ==========【中间件解析】============
+// 3. Gin从header拿token字符串
+tokenStr := c.GetHeader("Authorization")
+// 4. 解析token字符串
+tokenParse, err := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) {
+    return secret, nil
+})
+if err != nil || !tokenParse.Valid {
+    c.AbortWithStatusJSON(401, gin.H{"msg":"鉴权失败"})
+    return
+}
+//5. 类型断言取出载荷
+claims, ok := tokenParse.Claims.(jwt.MapClaims)
+if !ok {
+    c.AbortWithStatusJSON(401, gin.H{"msg":"claims解析失败"})
+    return
+}
+username := claims["username"].(string)
+```
+
+完整正确流程梳理：
+
+1. **签发（登录）**
+
+   - `jwt.NewWithClaims(算法, claims)`：内存创建**未签名的 \*jwt\.Token 对象**，只有 header、payload。
+
+   - `token.SignedString(secret)`：后端本地密钥 secret 对 header\+payload 做 HS256 签名，把签名拼到末尾，生成`xxx.yyy.zzz`字符串返回前端。
+
+2. token 字符串三部分全部公开；secret 保存在后端，**绝不下发前端**。
+
+3. 鉴权（中间件）
+
+   - 前端请求头`Authorization`带上完整 token 字符串。
+
+   - `jwt.Parse(tokenStr, keyFunc)`
+     ：传入前端来的 token 字符串 \+ 回调函数返回后端本地 secret。
+
+       - 库内部拆分 token 三部分，使用你返回的 secret 重新计算签名，**对比 token 自带的签名**，同时校验`exp`过期时间。
+
+   - 如果签名不一致 / 过期 / 格式错误：`err != nil`。
+
+   - 校验全部通过：从 token 中提取出载荷`claims`。
+
+   - 类型断言拿到业务字段（userID、username），存入 Gin 上下文，给业务接口使用。
+
+## 类型断言拿到 claims 之后，后端业务一般怎么使用载荷？
+
+两种主流用法：**①存 Gin 上下文（最常用） ②直接在中间件内使用**
+
+> 场景：claims 里面存放 `userID`、`username`，代表当前登录用户。 注意：`jwt.MapClaims`读取数字是`float64`要转 int。
+
+### 方式 1：c\.Set \(\) 存入 Gin 上下文，业务接口通过 c\.Get \(\) 获取【企业项目标准写法】
+
+中间件内部：
+
+```Go
+// 解析成功，类型断言
+claims, ok := tokenParse.Claims.(jwt.MapClaims)
+if !ok {
+    c.AbortWithStatusJSON(401, gin.H{"msg":"claims解析失败"})
+    return
+}
+
+// 提取业务字段
+username := claims["username"].(string)
+userID := int(claims["userID"].(float64)) // jwt数字是float64
+
+// ✅核心：存入gin.Context上下文，键值对，后续业务接口取用
+c.Set("username", username)
+c.Set("userID", userID)
+
+c.Next() // 放行到业务handler
+```
+
+**在受保护的业务接口中拿取登录用户信息：**
+
+❌旧写法（隐患：忽略ok返回值，接口panic风险，学习用）
+
+```Go
+authGroup.GET("/student/list", func(c *gin.Context) {
+        username, _ := c.Get("username")
+        userID, _ := c.Get("userID") // 直接丢弃ok，类型不对会panic
+        c.JSON(200, gin.H{
+                "username": username,
+                "userID":   userID,
+        })
+})
+```
+
+✅安全写法：必须接收`ok`做二次类型断言
+
+```Go
+authGroup.GET("/student/list", func(c *gin.Context) {
+        usernameRaw, ok := c.Get("username")
+        if !ok {
+                c.AbortWithStatusJSON(401, gin.H{"msg":"用户信息不存在"})
+                return
+        }
+        username, ok := usernameRaw.(string)
+        if !ok {
+                c.AbortWithStatusJSON(401, gin.H{"msg":"用户信息类型异常"})
+                return
+        }
+
+        userIDRaw, ok := c.Get("userID")
+        if !ok {
+                c.AbortWithStatusJSON(401, gin.H{"msg":"用户信息不存在"})
+                return
+        }
+        userID, ok := userIDRaw.(int)
+        if !ok {
+                c.AbortWithStatusJSON(401, gin.H{"msg":"用户信息类型异常"})
+                return
+        }
+
+        c.JSON(200, gin.H{
+                "username": username,
+                "userID":   userID,
+        })
+})
+```
+
+> 💡生产更优实践：**直接把****`*UserClaims`****结构体存入上下文，业务只断言一次结构体指针，减少重复断言**
+
+```Go
+// 中间件内
+c.Set("claims", uc)
+
+// 业务handler
+claimsRaw, ok := c.Get("claims")
+if !ok {
+        c.AbortWithStatusJSON(401, gin.H{"msg":"未登录"})
+        return
+}
+claims, ok := claimsRaw.(*UserClaims)
+if !ok {
+        c.AbortWithStatusJSON(401, gin.H{"msg":"类型错误"})
+        return
+}
+fmt.Println(claims.UserID, claims.Username)
+```
+
+### 方式 2：自定义 Claims 结构体（生产环境推荐，避免大量类型断言）
+
+```Go
+// 定义载荷结构体
+type UserClaims struct {
+        Username string `json:"username"`
+        UserID   int    `json:"user_id"`
+        jwt.RegisteredClaims
+}
+
+// 解析token后断言
+uc, ok := tokenParse.Claims.(*UserClaims)
+if !ok {
+        c.AbortWithStatusJSON(401, gin.H{"msg":"claims解析失败"})
+        return
+}
+
+// 直接点调用，不用断言！
+fmt.Println(uc.Username)
+fmt.Println(uc.UserID)
+
+// 存入上下文
+c.Set("userClaims", uc)
+c.Next()
+```
+
+业务接口获取：
+
+```Go
+authGroup.GET("/info", func(c *gin.Context) {
+        uc, _ := c.Get("userClaims")
+        claims := uc.(*UserClaims)
+        fmt.Println(claims.UserID)
+})
+```
+
+### claims 载荷常见业务用途
+
+1. **记录操作人**：新增 / 修改数据库记录时，把`userID`作为创建人 ID 存入数据库。
+
+2. **数据权限控制**：根据`userID`，只查询属于该用户的数据，不能看别人的数据。
+
+3. **日志打印**：打印接口日志，记录当前是谁在调用接口。
+
+4. **简单权限判断**：claims 里面带上角色`role`，业务判断是否是管理员。
+
+> ⚠️重要提醒： claims 里面的数据来自前端传来的 token，**虽然签名校验防篡改，但不要无条件信任业务数据**。 JWT 保证：载荷没有被篡改；但不能替代数据库权限校验。例如：就算 token 里 userID=1001，也不能直接允许修改 id=2001 的用户数据，依然要做业务权限判断。
+
+## 2\.JWT 三部分结构
+
+`header.payload.signature` 三部分用`.`分割，base64 编码，不是加密！可以解码看内容。
+
+1. **Header 头部**：算法类型，例如 HS256
+
+2. **Payload 载荷 \(Claims\)**：存放业务数据（用户 id、用户名、过期时间），不要放密码等敏感信息！base64 可解码。
+
+3. **Signature 签名**：`header+payload + 密钥secret` 加密生成，用来校验 token 有没有被篡改。
+
+> ⚠️ payload 只是编码，不是加密！不要存放密码。secret 才是密钥，**不能泄露**。
+
+## 3\.Claims 载荷字段
+
+分为注册声明（标准字段）和自定义字段
+
+| 字段                                     | 含义                                          |
+| ---------------------------------------- | --------------------------------------------- |
+| `iss`                                    | 签发者                                        |
+| `sub`                                    | 主题                                          |
+| `iat`                                    | issued at，签发时间戳                         |
+| `exp`                                    | expire，**过期时间戳（Unix 时间秒）**，最常用 |
+| `nbf`                                    | 在此之前不可用                                |
+| `jti`                                    | token 唯一 id                                 |
+| 自定义：`username`、`userID`等业务字段。 |                                               |
+| Go‑jwt/v5 中两种 Claims：                |                                               |
+
+1. `jwt.MapClaims` map \[string\] any，简单，适合快速写 demo
+
+2. 自定义结构体实现 `jwt.Claims` 接口，项目正式开发用。
+
+## 4\.Go 生成 JWT 基础语法
+
+```Go
+package main
+import (
+        "fmt"
+        "time"
+        "github.com/golang-jwt/jwt/v5"
+)
+func main() {
+        secret := []byte("my-secret-999") // 密钥，项目放到配置文件，不要硬编码
+        // 载荷
+        claims := jwt.MapClaims{
+                "username": "admin",
+                "userID":   1001,
+                "exp":      time.Now().Add(time.Hour * 2).Unix(), // 2小时后过期
+        }
+        // 使用HS256算法创建token对象
+        token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+        // 使用密钥签名，生成最终token字符串
+        tokenStr, err := token.SignedString(secret)
+        if err != nil {
+                panic(err)
+        }
+        fmt.Println(tokenStr)
+}
+```
+
+## 5\.Go 解析 JWT 基础语法
+
+```Go
+secret := []byte("my-secret-999")
+// tokenStr 前端传过来的token字符串
+token, err := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) {
+        // 返回签名密钥
+        return secret, nil
+})
+if err != nil {
+        // 解析失败：签名错误、格式错误、过期
+        fmt.Println("解析失败:", err.Error())
+        return
+}
+// token.Valid 为true代表校验通过
+if token.Valid {
+        claims, ok := token.Claims.(jwt.MapClaims)
+        if ok {
+                fmt.Println(claims["username"])
+                fmt.Println(claims["userID"])
+        }
+}
+```
+
+> `jwt.Parse`内部自动帮我们做：
+
+1. 校验签名是否被篡改
+
+2. 校验 exp 过期时间是否已经到期
+
+---
+
+# ✅重点：Gin JWT 拦截器（中间件）
+
+> Gin 中间件本质：`gin.HandlerFunc`，可以拦截请求，**c\.AbortWithStatusJSON 终止请求**；c\.Next \(\) 放行执行后续业务 handler。
+
+### JWT 拦截器完整执行逻辑
+
+1. 从请求头 `Authorization` 获取 token 字符串
+
+2. 判断 token 是否为空 → 为空直接 401，Abort 终止请求
+
+3. 调用`jwt.Parse()`解析 token，传入密钥校验签名、过期时间
+
+4. 如果解析出错 /token 无效 → 返回 401 未授权，Abort 拦截
+
+5. **校验成功：把解析出来的用户信息存入 gin 上下文 c\.Set \(\)，给后续业务接口使用**
+
+6. `c.Next()`放行，执行后面的接口逻辑
+
+> 常见错误写法：只解析 token，**没有把用户信息放到 c 上下文**，业务拿不到登录用户；忘记 Abort，拦截失败接口依然执行。
+
+### 完整 JWT 中间件代码示例
+
+```Go
+// JWTMiddleware JWT鉴权拦截器
+func JWTMiddleware(jwtSecret []byte) gin.HandlerFunc {
+        return func(c *gin.Context) {
+                // 1.获取header中的token
+                tokenStr := c.GetHeader("Authorization")
+                if tokenStr == "" {
+                        c.AbortWithStatusJSON(401, gin.H{
+                                "code": 401,
+                                "msg":  "Authorization 请求头缺少token",
+                        })
+                        return
+                }
+                // 2.解析校验token
+                token, err := jwt.Parse(tokenStr, func(token *jwt.Token) (interface{}, error) {
+                        return jwtSecret, nil
+                })
+                // 解析失败场景：签名错误、过期、格式不对
+                if err != nil || !token.Valid {
+                        c.AbortWithStatusJSON(401, gin.H{
+                                "code": 401,
+                                "msg":  "token无效或者已过期: " + err.Error(),
+                        })
+                        return
+                }
+                // 3.提取载荷claims
+                claims, ok := token.Claims.(jwt.MapClaims)
+                if !ok {
+                        c.AbortWithStatusJSON(401, gin.H{"msg": "claims解析失败"})
+                        return
+                }
+                // 4.✅关键：存入gin上下文，后续接口可以 c.Get("username") 获取登录用户
+                c.Set("username", claims["username"])
+                c.Set("userID", claims["userID"])
+                // 5.放行，执行后续业务handler
+                c.Next()
+        }
+}
+```
+
+### 如何在 Gin 中使用拦截器
+
+两种用法：
+
+1. **全局中间件**：所有路由全部拦截（几乎不用，因为登录接口不需要 token）
+
+2. **路由组中间件（最常用）**：给一组需要鉴权的接口统一加拦截器，登录接口放在组外面。
+
+```Go
+func main() {
+        r := gin.Default()
+        secret := []byte("my-secret-999")
+        // 公开接口，不需要jwt拦截，登录接口
+        r.POST("/login", loginHandler)
+        // 创建鉴权路由组，组内所有接口都会先走JWTMiddleware拦截器
+        authGroup := r.Group("/api")
+        authGroup.Use(JWTMiddleware(secret)) //挂载JWT拦截器
+        {
+                // 需要鉴权的接口
+                authGroup.GET("/student/list", func(c *gin.Context) {
+                        // 从上下文拿到登录用户信息
+                        username, _ := c.Get("username")
+                        userID, _ := c.Get("userID")
+                        c.JSON(200, gin.H{
+                                "msg":      "学生列表",
+                                "username": username,
+                                "userID":   userID,
+                        })
+                })
+        }
+        r.Run(":8080")
+}
+```
+
+> 登录 handler 参考
+
+```Go
+func loginHandler(c *gin.Context) {
+        // 模拟账号密码校验成功后生成token
+        claims := jwt.MapClaims{
+                "username": "admin",
+                "userID":   1001,
+                "exp":      time.Now().Add(time.Hour * 2).Unix(),
+        }
+        token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+        tokenStr, _ := token.SignedString([]byte("my-secret-999"))
+        c.JSON(200, gin.H{"token": tokenStr})
+}
+```
+
+### 测试请求示例
+
+```HTTP
+POST http://127.0.0.1:8080/login
+Content-Type:application/json
+{
+  "username":"admin",
+  "password":"123456"
+}
+```
+
+拿到 token 之后访问受保护接口：
+
+```HTTP
+GET http://127.0.0.1:8080/api/student/list
+Authorization: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9....
+```
+
+## 6\.JWT 原生缺陷
+
+1. **无法主动失效 token**：token 一旦签发，没到 exp 过期时间，服务端无法拒绝。用户点击退出登录，JWT 本身做不到立刻失效。
+
+2. payload 只是 base64 编码，不是加密，禁止存敏感信息。
+
+3. token 字符串比较长，每次 http 请求都携带。
+
+## 7\.Redis 配合 JWT 解决注销（黑名单方案）
+
+> 这就是上一份学生系统 V3 的核心原理
+
+❌旧版本（隐患：key是完整长token字符串，占用大量Redis内存）
+
+```Go
+func JWTMiddleware() gin.HandlerFunc {
+        return func(c *gin.Context) {
+                tokenStr := c.GetHeader("Authorization")
+                // 第一步先查redis黑名单
+                exist, _ := rdb.Exists(ctx, "jwt_black:"+tokenStr).Result()
+                if exist > 0 {
+                        c.AbortWithStatusJSON(401, gin.H{"msg":"token已注销，请重新登录"})
+                        return
+                }
+                // ...后面继续解析jwt逻辑
+        }
+}
+```
+
+✅优化版本：使用`jti`（token唯一ID）做黑名单key，节省内存
+
+```Go
+// 1.签发JWT时，给RegisteredClaims设置JTI（uuid唯一字符串）
+import "github.com/google/uuid"
+
+type UserClaims struct {
+        Username string `json:"username"`
+        UserID   int    `json:"user_id"`
+        jwt.RegisteredClaims
+}
+
+claims := UserClaims{
+        Username: "admin",
+        UserID:   1001,
+        RegisteredClaims: jwt.RegisteredClaims{
+                JTI:       uuid.NewString(), // jti token唯一id
+                ExpiresAt: jwt.NewNumericDate(time.Now().Add(2 * time.Hour)),
+                IssuedAt:  jwt.NewNumericDate(time.Now()),
+        },
+}
+
+// 2.登出接口：存入黑名单，key用jti，过期时间和jwt保持一致
+func logoutHandler(c *gin.Context) {
+        tokenStr := c.GetHeader("Authorization")
+        uc := &UserClaims{}
+        _, err := jwt.ParseWithClaims(tokenStr, uc, func(token *jwt.Token) (interface{}, error) {
+                return secret, nil
+        })
+        if err != nil {
+                c.JSON(400, gin.H{"msg":"token非法"})
+                return
+        }
+        // key：jwt_black:{jti}，设置过期时间和token过期剩余时间一致
+        _ = rdb.Set(ctx, "jwt_black:"+uc.JTI, "1", uc.ExpiresAt.Sub(time.Now())).Err()
+        c.JSON(200, gin.H{"msg":"退出成功"})
+}
+
+// 3.中间件：解析拿到jti之后，再查询黑名单
+func JWTMiddleware() gin.HandlerFunc {
+        return func(c *gin.Context) {
+                tokenStr := c.GetHeader("Authorization")
+                uc := &UserClaims{}
+                tokenParse, err := jwt.ParseWithClaims(tokenStr, uc, func(token *jwt.Token) (interface{}, error) {
+                        if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+                                return nil, fmt.Errorf("非法算法")
+                        }
+                        return secret, nil
+                })
+                if err != nil || !tokenParse.Valid {
+                        c.AbortWithStatusJSON(401, gin.H{"msg":"鉴权失败"})
+                        return
+                }
+
+                // 查询黑名单：使用短jti，而不是完整长token
+                exist, _ := rdb.Exists(ctx, "jwt_black:"+uc.JTI).Result()
+                if exist > 0 {
+                        c.AbortWithStatusJSON(401, gin.H{"msg":"token已注销"})
+                        return
+                }
+
+                c.Set("claims", uc)
+                c.Next()
+        }
+}
+```
+
+> 黑名单局限性补充
+
+1. 黑名单会破坏JWT完全无状态特性；
+
+2. 建议AccessToken有效期设置短一点（15‑30min），减少黑名单存储压力；
+
+3. Redis key设置TTL，自动清理过期黑名单记录，避免内存持续上涨。
+
+伪代码片段（旧版）
+
+```Go
+func JWTMiddleware() gin.HandlerFunc {
+        return func(c *gin.Context) {
+                tokenStr := c.GetHeader("Authorization")
+                // 第一步先查redis黑名单
+                exist, _ := rdb.Exists(ctx, "jwt_black:"+tokenStr).Result()
+                if exist > 0 {
+                        c.AbortWithStatusJSON(401, gin.H{"msg":"token已注销，请重新登录"})
+                        return
+                }
+                // ...后面继续解析jwt逻辑
+        }
+}
+```
+
+## 8\. 常见坑点总结
+
+1. **jwt v4 和 v5 不兼容**：v5 解析返回 error 含义变化，import 不要导错包。
+
+2. exp 是 Unix 时间**秒**，不是毫秒！写 time\.Now \(\)\.Unix \(\)，不要写 UnixMilli \(\)，否则 token 直接过期。
+
+3. secret 密钥类型必须`[]byte`字符串直接转字节切片。
+
+4. 中间件拦截之后，**必须 Abort**，否则 c\.Next \(\) 依然往下执行业务代码。
+
+5. payload 不要存密码！base64 可以直接解码查看内容。
+
+6. 不要把 secret 硬编码代码中，正式项目放到配置文件。
+
+7. `Authorization`头部不要加`Bearer`前缀也可以，前后端约定好格式；很多项目约定`Bearer xxxxxx`，代码里要记得切割字符串。
+
+> 如果使用 Bearer 格式示例：
+
+```Go
+tokenStr := c.GetHeader("Authorization")
+// Bearer eyJhbGci....
+if strings.HasPrefix(tokenStr, "Bearer ") {
+        tokenStr = tokenStr[7:]
+}
+```
+
+## 9\. 工业级双Token机制 AccessToken \+ RefreshToken
+
+> 解决矛盾：AccessToken太短用户频繁登录；太长不安全。
+
+概念说明：
+
+1. **AccessToken\(JWT\)**：短期15‑30min，用于业务接口鉴权；
+
+2. **RefreshToken**：长时效7天，**不使用JWT，存Redis，可主动删除**，仅用于换取新AccessToken。
+
+简单流程伪代码：
+
+```Go
+// 登录成功返回两个令牌
+loginResp := gin.H{
+        "accessToken":  accessTokenStr,  // JWT短期
+        "refreshToken": refreshTokenStr, // 随机uuid，存入redis，关联userID，设置7天过期
+}
+
+// /refresh 刷新接口：access过期，前端携带refreshToken
+func refreshHandler(c *gin.Context) {
+        var req struct {
+                RefreshToken string `json:"refreshToken"`
+        }
+        _ = c.ShouldBindJSON(&req)
+
+        // 查询redis，校验refreshToken是否存在
+        userID, err := rdb.Get(ctx, "refresh:"+req.RefreshToken).Result()
+        if err != nil {
+                c.JSON(401, gin.H{"msg":"refreshToken失效，请重新登录"})
+                return
+        }
+
+        // 生成全新accessToken返回
+        newAccessToken, _ := GenerateToken(userID)
+        c.JSON(200, gin.H{"accessToken": newAccessToken})
+}
+
+// logout登出：删除redis中的refreshToken，同时把accessToken jti加入黑名单
+func logoutHandler(c *gin.Context) {
+        // 删除refreshToken，同时access加入黑名单
+}
+```
+
+> 特点：用户退出登录，直接删除Redis内RefreshToken，彻底失效，不需要等待AccessToken过期。
+
+## 10\. 密钥安全规范
+
+1. HS256密钥字节长度至少 **32字节（256bit）**，禁止弱密钥：`123456`、`admin`；
+
+2. 禁止硬编码密钥写死代码，生产环境从环境变量 / 配置中心读取；
+
+3. 密钥禁止提交git；
+
+4. HS256适合单体；微服务场景优先RS256非对称加密（私钥签发、公钥校验）。
+
+## 11\. Payload载荷存储最佳实践
+
+✅允许存入：userID、username、role、jti、iat、exp；**体积小、非敏感身份标识**
+❌禁止存入：
+
+1. 密码、密码哈希、手机号、身份证号；payload仅base64编码，可以被解码查看；
+
+2. 频繁动态变化状态：用户封禁状态、实时权限；即使JWT签名合法，业务依然要查询数据库做权限校验；
+
+3. 大体积数据，会让token字符串过长，增大HTTP请求头开销。
+
+> 重要：JWT签名校验只能保证载荷**没有被篡改**，**不能替代数据库业务权限校验**。
+
+## 12\. 前端存储JWT安全建议
+
+1. ❌ localStorage / sessionStorage：容易遭受XSS脚本窃取token；
+
+2. ✅推荐：`HttpOnly + Secure + SameSite` Cookie存储token；浏览器JS无法读取cookie，抵御XSS；必须HTTPS，同时需要搭配CSRF‑Token防御CSRF攻击。
+
+## 13\. 面试速记问答
+
+1. Q：signature是不是secret密钥？
+   A：不是。secret后端私有输入；signature是HMAC哈希输出结果，放在JWT第三段对外传输。secret永远不会出现在token字符串。
+
+2. Q：为什么Payload不能存敏感信息？
+   A：Payload只是base64url编码，**不是加密**，任何人拿到token可以解码看到全部内容；signature只防篡改，不能保密内容。
+
+3. Q：JWT能不能做到用户立刻下线？
+   A：原生JWT无状态，做不到；需要配合Redis黑名单 / 废弃RefreshToken，会引入状态存储。
+
+4. Q：HS256和RS256怎么选？
+
+- HS256对称加密：单体小项目，同一个secret加解密；密钥泄露全部token伪造。
+
+- RS256非对称加密：**私钥签发token，公钥只做校验**；适合微服务，各个业务服务只持有公钥，安全性更高。
+
